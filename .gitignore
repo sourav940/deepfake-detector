@@ -1,0 +1,10 @@
+backend/venv312/
+backend/uploads/
+backend/reports/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/**/*.pyc
+frontend/node_modules/
+frontend/dist/
+.env
+
