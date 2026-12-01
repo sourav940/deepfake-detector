@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 import warnings
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -509,6 +509,7 @@ class UniversalAgent(BaseAgent):
                 "clip_score"          : round(s1, 4),
                 "fft_score"           : round(s2, 4),
                 "cnn_score"           : round(s3, 4),
+                "feature_vector"      : [float(s1), float(s2), float(s3)],
                 "clip_available"      : self._clip_available,
                 "fft_available"       : True,
                 "cnn_available"       : self._cnn_available,
@@ -520,6 +521,17 @@ class UniversalAgent(BaseAgent):
                 "cnn_n_crops"         : cnn_meta["cnn_n_crops"],
             },
         )
+
+    def extract_features(self, data: PreprocessedData) -> Optional[List[float]]:
+        """
+        Return the unrounded 3-element sub-model feature vector
+        [clip_score, fft_score, cnn_score], or None if skipped.
+        """
+        res = self.run(data)
+        if res.skipped or not res.metadata:
+            return None
+        vec = res.metadata.get("feature_vector")
+        return [float(v) for v in vec] if vec is not None else None
 
 
 def _torch_no_grad():
