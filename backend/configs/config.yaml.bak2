@@ -1,0 +1,310 @@
+# =============================================================
+# DEEPFAKE DETECTOR — MASTER CONFIGURATION
+# =============================================================
+# All agents, pipeline, and API settings live here.
+# Change values here — no need to touch any Python file.
+# =============================================================
+
+# -------------------------------------------------------------
+# SYSTEM — Hardware + Environment
+# -------------------------------------------------------------
+system:
+  device: "directml"          # directml (AMD GPU) | cpu | cuda
+  cpu_cores: 6                # Ryzen 5 5600H — 6 cores
+  fft_threads: 6              # PyFFTW threads = CPU cores
+  environment: "development"  # development | production
+  log_level: "INFO"           # DEBUG | INFO | WARNING | ERROR
+  seed: 42                    # Reproducibility
+
+# -------------------------------------------------------------
+# VIDEO — Input Processing Settings
+# -------------------------------------------------------------
+video:
+  frame_sample_rate: 8        # Analyze every Nth frame
+                              # 8 = every 8th frame (speed/accuracy tradeoff)
+                              # Lower = more accurate but slower
+                              # 1 = analyze every single frame
+  max_frames: 500             # Hard cap — no video exceeds this
+  min_frames: 10              # Minimum frames needed for analysis
+  face_confidence: 0.85       # Face detection confidence threshold
+                              # 0.85 = only detect if 85%+ sure it's a face
+  supported_formats:          # Accepted video file formats
+    - ".mp4"
+    - ".avi"
+    - ".mov"
+    - ".mkv"
+    - ".webm"
+    - ".flv"
+  max_file_size_mb: 500       # Max upload size in megabytes
+  target_fps: 30              # Normalize all videos to this FPS
+  resize_width: 640           # Resize frames for processing (speed)
+  resize_height: 480
+
+# -------------------------------------------------------------
+# IMAGE — For static image input
+# -------------------------------------------------------------
+image:
+  supported_formats:
+    - ".jpg"
+    - ".jpeg"
+    - ".png"
+    - ".webp"
+    - ".bmp"
+    - ".tiff"
+  max_file_size_mb: 50
+  resize_width: 1024
+  resize_height: 1024
+
+# -------------------------------------------------------------
+# AGENT 1 — Visual Artifacts Agent
+# -------------------------------------------------------------
+agents:
+  visual:
+    enabled: true
+    weight: 0.30              # Weight in final fusion (30%)
+    batch_size: 8             # Frames per inference batch
+                              # Lower = less RAM, DirectML safe
+    input_size: 380           # EfficientNet-B4 input resolution
+    face_margin: 0.2          # Extra margin around face crop (20%)
+
+    models:
+      primary:
+        name: "efficientnet_b4"
+        weight: 0.50          # 50% of Agent 1's internal score
+        threshold: 0.65
+
+      secondary:
+        name: "xceptionnet"
+        weight: 0.35          # 35% of Agent 1's internal score
+        threshold: 0.65
+
+      tertiary:
+        name: "clip_vit_l14"
+        weight: 0.15          # 15% of Agent 1's internal score
+        threshold: 0.65
+
+  # -----------------------------------------------------------
+  # AGENT 2 — Temporal Consistency Agent
+  # -----------------------------------------------------------
+  temporal:
+    enabled: true
+    weight: 0.20              # Weight in final fusion (20%)
+    window_size: 10           # Number of frames per analysis window
+    landmark_count: 468       # MediaPipe face mesh landmarks
+
+    eye_blink:
+      ear_threshold: 0.25     # Eye Aspect Ratio — below = eye closed
+      min_blink_frames: 2     # Minimum frames for valid blink
+      max_blink_frames: 15    # Maximum frames for valid blink
+
+    optical_flow:
+      method: "dis"           # dis (DIS Flow) | farneback
+      preset: "medium"        # ultrafast | fast | medium
+      anomaly_threshold: 2.5  # Z-score above this = anomaly
+
+    landmark_velocity:
+      spike_threshold: 3.0    # Standard deviations above mean = spike
+      smoothness_window: 5    # Frames for smoothness calculation
+
+  # -----------------------------------------------------------
+  # AGENT 3 — Frequency Domain Agent
+  # -----------------------------------------------------------
+  frequency:
+    enabled: true
+    weight: 0.20              # Weight in final fusion (20%)
+    fft_size: 512             # FFT window size (power of 2)
+    dct_block_size: 8         # DCT block size (JPEG standard)
+
+    analysis:
+      hf_threshold: 0.35      # High frequency energy ratio threshold
+      peak_prominence: 0.3    # Minimum prominence for GAN artifact peaks
+      channel_corr_threshold: 0.6  # Cross-channel correlation threshold
+
+    color_spaces:             # Color spaces to analyze
+      - "rgb"
+      - "yuv"
+      - "lab"
+
+  # -----------------------------------------------------------
+  # AGENT 4 — Audio-Visual Sync Agent
+  # -----------------------------------------------------------
+  audio:
+    enabled: true
+    weight: 0.15              # Weight in final fusion (15%)
+    sample_rate: 16000        # Audio sample rate (Hz) — Wav2Vec2 standard
+    hop_length: 160           # 10ms hop = 100 frames per second
+    n_mfcc: 13                # Number of MFCC coefficients
+    n_mels: 80                # Mel spectrogram bands
+
+    sync:
+      max_offset_frames: 15   # Test offsets -15 to +15 frames
+      suspicious_lag_ms: 50   # Lag above this = suspicious
+      min_correlation: 0.40   # Correlation below this = suspicious
+
+    wav2vec:
+      model: "facebook/wav2vec2-base-960h"      # English
+      hindi_model: "ai4bharat/indicwav2vec"      # Hindi/Indian
+
+    lip_landmarks:            # MediaPipe lip landmark indices
+      top: 13
+      bottom: 14
+      left: 61
+      right: 291
+
+  # -----------------------------------------------------------
+  # AGENT 5 — Universal AI Content Detector
+  # -----------------------------------------------------------
+  universal:
+    enabled: true
+    weight: 0.15              # Weight in final fusion (15%)
+    batch_size: 8
+
+    models:
+      cnn_detection:
+        weight: 0.35          # GAN fingerprint detection
+        jpeg_quality: 65      # Pre-compress before inference
+
+      dire:
+        weight: 0.40          # Diffusion model detection
+        timestep: 500         # Noise timestep for DIRE
+
+      universal_fake_detect:
+        weight: 0.25          # CLIP semantic detection
+        clip_model: "openai/clip-vit-large-patch14"
+
+# -------------------------------------------------------------
+# FUSION LAYER — Combining All Agent Scores
+# -------------------------------------------------------------
+fusion:
+  # Thresholds for final verdict (calibrated to Youden-optimal decision boundary)
+  fake_threshold: 0.2659      # Score >= 0.2659 → FAKE
+  real_threshold: 0.2659      # Score < 0.2659 → REAL
+                              # Set real_threshold < fake_threshold for UNCERTAIN window
+
+  # Agent disagreement handling
+  high_disagreement_std: 0.30  # Std dev above this = LOW confidence
+  med_disagreement_std: 0.15   # Std dev above this = MEDIUM confidence
+
+  # Content-aware weight overrides
+  # (when face absent, universal agent gets more weight)
+  no_face_weights:
+    visual: 0.20
+    temporal: 0.00            # Skip — no face
+    frequency: 0.25
+    audio: 0.15
+    universal: 0.40
+
+  no_audio_weights:
+    visual: 0.35
+    temporal: 0.25
+    frequency: 0.20
+    audio: 0.00               # Skip — no audio
+    universal: 0.20
+
+  image_weights:              # Static image — no temporal/audio
+    visual: 0.35
+    temporal: 0.00
+    frequency: 0.30
+    audio: 0.00
+    universal: 0.35
+
+# -------------------------------------------------------------
+# PIPELINE — LangGraph + Celery
+# -------------------------------------------------------------
+pipeline:
+  max_parallel_agents: 4      # Agents running simultaneously
+  agent_timeout_seconds: 120  # Kill agent if takes longer than this
+  retry_on_failure: true
+  max_retries: 2
+  celery_concurrency: 2       # Background workers (RAM limited — 12GB)
+
+# -------------------------------------------------------------
+# REPORT — Output Generation
+# -------------------------------------------------------------
+report:
+  export_pdf: true
+  export_json: true
+  export_timeline_chart: true
+  save_frames: false          # Don't save frames (disk space)
+  save_frequency_spectrum: true
+
+  pdf:
+    page_size: "A4"
+    include_agent_breakdown: true
+    include_timeline: true
+    include_confidence_graph: true
+    dpi: 150
+
+  chart:
+    width: 1200
+    height: 400
+    dpi: 150
+    colormap: "RdYlGn_r"      # Red = fake, Green = real
+
+# -------------------------------------------------------------
+# API — FastAPI Server
+# -------------------------------------------------------------
+api:
+  host: "0.0.0.0"
+  port: 8000
+  reload: true                # Hot reload in development
+  workers: 1                  # Single worker (CPU constrained)
+  cors_origins:               # Allowed frontend origins
+    - "http://localhost:5173" # Vite dev server
+    - "http://localhost:3000"
+    - "http://127.0.0.1:5173"
+
+  upload:
+    temp_dir: "./uploads"
+    max_file_size_mb: 500     # Maximum upload size in megabytes
+    cleanup_after_hours: 24   # Delete uploaded files after 24hrs
+
+  report_dir: "./reports"
+  max_concurrent_jobs: 2      # Max simultaneous analyses
+
+# -------------------------------------------------------------
+# REDIS — Job Queue
+# -------------------------------------------------------------
+redis:
+  url: "redis://localhost:6379"
+  job_ttl_seconds: 86400      # Keep job results for 24 hours
+  max_connections: 10
+
+# -------------------------------------------------------------
+# CELERY — Distributed Async Worker
+# -------------------------------------------------------------
+celery:
+  broker_url: "redis://localhost:6379/0"
+  result_backend: "redis://localhost:6379/1"
+  result_expires_s: 3600
+
+# -------------------------------------------------------------
+# MODELS — File Paths + Download URLs
+# -------------------------------------------------------------
+models:
+  cache_dir: "./models/weights"   # Where downloaded weights live
+
+  efficientnet_b4:
+    local_path: "./models/weights/efficientnet_b4_deepfake.onnx"
+    source: "timm"
+    timm_name: "efficientnet_b4"
+
+  xceptionnet:
+    local_path: "./models/weights/xceptionnet_deepfake.onnx"
+    source: "timm"
+    timm_name: "xception"
+
+  cnn_detection:
+    local_path: "./models/weights/cnn_detection.pth"
+    source: "url"
+    url: "https://drive.google.com/file/d/1WhKVhwGPPJOFPDd8p7F44Oqk8I4LTLIF"
+
+# -------------------------------------------------------------
+# LOGGING
+# -------------------------------------------------------------
+logging:
+  dir: "./logs"
+  max_file_size_mb: 10
+  backup_count: 5
+  format: "{time:YYYY-MM-DD HH:mm:ss} | {level} | {name} | {message}"
+

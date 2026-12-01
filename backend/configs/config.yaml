@@ -176,23 +176,23 @@ agents:
 # FUSION LAYER — Combining All Agent Scores
 # -------------------------------------------------------------
 fusion:
-  # Thresholds for final verdict
-  fake_threshold: 0.65        # Score > 0.65 → FAKE
-  real_threshold: 0.35        # Score < 0.35 → REAL
-                              # 0.35-0.65 → UNCERTAIN
+  # Thresholds for final verdict (5-fold expanded tune-CV Youden center 0.2664 +/- 0.0300)
+  fake_threshold: 0.2964      # Score >= 0.2964 → FAKE
+  real_threshold: 0.2364      # Score < 0.2364 → REAL
+                              # [0.2364, 0.2964) → SUSPICIOUS
 
   # Agent disagreement handling
   high_disagreement_std: 0.30  # Std dev above this = LOW confidence
   med_disagreement_std: 0.15   # Std dev above this = MEDIUM confidence
 
   # Content-aware weight overrides
-  # (when face absent, universal agent gets more weight)
+  # (full-frame temporal fallback enabled; frequency weighted >= universal)
   no_face_weights:
     visual: 0.20
-    temporal: 0.00            # Skip — no face
-    frequency: 0.25
+    temporal: 0.20            # Optical-flow-only full-frame fallback
+    frequency: 0.35
     audio: 0.15
-    universal: 0.40
+    universal: 0.10
 
   no_audio_weights:
     visual: 0.35
@@ -256,6 +256,7 @@ api:
 
   upload:
     temp_dir: "./uploads"
+    max_file_size_mb: 500     # Maximum upload size in megabytes
     cleanup_after_hours: 24   # Delete uploaded files after 24hrs
 
   report_dir: "./reports"
@@ -268,6 +269,14 @@ redis:
   url: "redis://localhost:6379"
   job_ttl_seconds: 86400      # Keep job results for 24 hours
   max_connections: 10
+
+# -------------------------------------------------------------
+# CELERY — Distributed Async Worker
+# -------------------------------------------------------------
+celery:
+  broker_url: "redis://localhost:6379/0"
+  result_backend: "redis://localhost:6379/1"
+  result_expires_s: 3600
 
 # -------------------------------------------------------------
 # MODELS — File Paths + Download URLs

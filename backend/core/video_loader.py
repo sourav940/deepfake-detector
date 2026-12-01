@@ -1,16 +1,3 @@
-# =============================================================
-# backend/core/video_loader.py
-# =============================================================
-# Responsible for:
-#   - Loading video/image files via FFmpeg (PyAV)
-#   - Extracting + sampling frames as NumPy arrays
-#   - Preserving continuous target-FPS frames for temporal/sync agents
-#   - Preserving native-resolution sampled frames for frequency/DCT agent
-#   - Extracting + anti-aliased resampling audio via AudioResampler
-#   - Aspect-ratio safe resolution normalization
-#   - Returning clean VideoData object to pipeline
-# =============================================================
-
 import time
 import pathlib
 from dataclasses import dataclass, field
@@ -184,7 +171,6 @@ class VideoLoader:
 
         logger.info(f"Loading file: {path.name}")
 
-        # --- Step 1: Validate file ---
         try:
             self._validate_file(path)
         except (FileNotFoundError,
@@ -199,7 +185,6 @@ class VideoLoader:
 
         ext = path.suffix.lower()
 
-        # --- Step 2: Route to correct loader ---
         try:
             if ext in self.supported_image:
                 data = self._load_image(path)
@@ -273,6 +258,15 @@ class VideoLoader:
                 f"codec={data.codec}"
             )
 
+            # Adaptive sample rate for short clips:
+            # If total_frames is small, adapt sample_rate so we still extract at least min_frames sampled frames
+            fps_step = max(1.0, data.fps / self.target_fps) if self.target_fps > 0 else 1.0
+            est_temporal = int(data.total_frames / fps_step) if fps_step > 1.0 else data.total_frames
+            if est_temporal > 0:
+                effective_sample_rate = min(self.sample_rate, max(1, est_temporal // self.min_frames))
+            else:
+                effective_sample_rate = self.sample_rate
+
             # --- Extract frames (both sampled and target-FPS temporal) ---
             (
                 frames,
@@ -281,7 +275,7 @@ class VideoLoader:
                 temporal_frames,
                 temporal_timestamps,
                 effective_fps,
-            ) = self._extract_frames(container, video_stream, data.fps)
+            ) = self._extract_frames(container, video_stream, data.fps, sample_rate=effective_sample_rate)
 
             if len(frames) < self.min_frames:
                 raise InsufficientFramesError(
@@ -297,7 +291,7 @@ class VideoLoader:
             data.temporal_timestamps = temporal_timestamps
             data.effective_fps       = effective_fps
             data.sampled_frames      = len(frames)
-            data.sample_rate_used    = self.sample_rate
+            data.sample_rate_used    = effective_sample_rate
             data.resized_height, data.resized_width = frames[0].shape[:2]
 
             # Update duration if container metadata was missing (e.g. MKV/WebM)
@@ -335,7 +329,8 @@ class VideoLoader:
         self,
         container: av.container.InputContainer,
         video_stream,
-        source_fps: float
+        source_fps: float,
+        sample_rate: Optional[int] = None,
     ) -> tuple[list, list, list, list, list, float]:
         """
         Decode video frames, normalize timeline to target_fps for temporal/sync
@@ -357,6 +352,7 @@ class VideoLoader:
         # sub-sample onto target_fps grid; otherwise keep native frame cadence.
         fps_step = max(1.0, source_fps / self.target_fps) if self.target_fps > 0 else 1.0
         effective_fps = round(source_fps / fps_step, 3)
+        rate = sample_rate if sample_rate is not None else self.sample_rate
 
         raw_idx          = 0
         next_target_idx  = 0.0
@@ -396,7 +392,7 @@ class VideoLoader:
                             temporal_timestamps.append(ts)
 
                             # Sample every Nth normalized frame (for Agents 1, 3 & 5)
-                            if norm_idx % self.sample_rate == 0:
+                            if norm_idx % rate == 0:
                                 frames.append(bgr_resized)
                                 raw_frames.append(bgr)  # Unresized for Agent 3 DCT/FFT
                                 timestamps.append(ts)
@@ -699,6 +695,6 @@ if __name__ == "__main__":
         print(f"   Frame dtype      : {f.dtype}")
 
     if result.has_audio:
-        print(f"   Audio samples    : {len(audio_array)}")
+        print(f"   Audio samples    : {len(result.audio_array)}")
         print(f"   Audio SR         : {result.audio_sr}Hz")
 

@@ -1,18 +1,3 @@
-"""
-backend/core/preprocessor.py
-============================
-Sits between video_loader.py and all 5 detection agents.
-Converts raw VideoData -> agent-specific inputs without destroying signals.
-
-Stream routing:
-  Agent 1 (Visual)        -> aligned face patches (224x224 BGR) on sampled frames
-                             + face_detected_mask (real face vs full-frame fallback)
-  Agent 2 (Temporal)      -> continuous face bboxes + expanded ROIs at effective_fps
-  Agent 3 (Frequency)     -> native unresized raw_frames (ZERO resizing/filtering)
-  Agent 4 (Audio-Visual)  -> continuous lip crops at effective_fps + 16kHz mono audio
-  Agent 5 (Universal)     -> full scene frames resized to 224x224 on sampled frames
-"""
-
 from __future__ import annotations
 
 import sys
