@@ -332,14 +332,19 @@ class VisualAgent(BaseAgent):
         if fallback_ratio > 0.40:
             flags.append("fallback_frames_high")
 
+        eff_mean  = float(np.mean(effnet_scores)) if effnet_scores else 0.5
+        xcep_mean = float(np.mean(xcep_scores))   if xcep_scores   else 0.5
+        clip_mean = float(np.mean(clip_scores))   if clip_scores   else 0.5
+
         # Metadata
         metadata: Dict[str, Any] = {
             "n_frames"         : n_frames,
             "face_coverage"    : round(face_ratio, 4),
             "fallback_ratio"   : round(fallback_ratio, 4),
-            "effnet_mean"      : round(float(np.mean(effnet_scores)), 4) if effnet_scores else None,
-            "xcep_mean"        : round(float(np.mean(xcep_scores)),   4) if xcep_scores   else None,
-            "clip_mean"        : round(float(np.mean(clip_scores)),   4) if clip_scores   else None,
+            "effnet_mean"      : round(eff_mean, 4) if effnet_scores else None,
+            "xcep_mean"        : round(xcep_mean, 4) if xcep_scores else None,
+            "clip_mean"        : round(clip_mean, 4) if clip_scores else None,
+            "feature_vector"   : [eff_mean, xcep_mean, clip_mean],
             "model_agreement"  : round(model_agreement, 4),
             "effnet_available" : bool(effnet_scores),
             "xcep_available"   : bool(xcep_scores),
@@ -368,6 +373,17 @@ class VisualAgent(BaseAgent):
             f"| confidence={confidence:.4f} | flags={flags}"
         )
         return result
+
+    def extract_features(self, data: PreprocessedData) -> Optional[List[float]]:
+        """
+        Return the unrounded 3-element sub-model feature vector
+        [effnet_mean, xcep_mean, clip_mean] across detected faces, or None if skipped.
+        """
+        res = self.run(data)
+        if res.skipped or not res.metadata:
+            return None
+        vec = res.metadata.get("feature_vector")
+        return [float(v) for v in vec] if vec is not None else None
 
     # ------------------------------------------------------------------
     # Model inference helpers
