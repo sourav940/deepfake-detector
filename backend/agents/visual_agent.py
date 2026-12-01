@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import json
 import sys
 import time
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any, Tuple
+from typing import List, Optional, Dict, Any
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(_BACKEND_DIR) not in sys.path:
@@ -39,28 +38,6 @@ except ImportError:
 _DEFAULT_WEIGHT_EFFNET  = 0.50
 _DEFAULT_WEIGHT_XCEP    = 0.35
 _DEFAULT_WEIGHT_CLIP    = 0.15
-
-_LR_HEAD_PATH = _BACKEND_DIR / "configs" / "agent_lr_heads.json"
-_DEFAULT_LR_RAW_WEIGHTS: Tuple[float, float, float] = (
-    -17.339988885470565,
-    -16.174011859898727,
-    101.9485808023007,
-)
-_DEFAULT_LR_RAW_INTERCEPT: float = -34.90229806149984
-
-
-def _load_visual_lr_head() -> Tuple[Tuple[float, float, float], float]:
-    try:
-        if _LR_HEAD_PATH.exists():
-            with open(_LR_HEAD_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f).get("visual", {})
-            rw = data.get("raw_weights")
-            rb = data.get("raw_intercept")
-            if rw and len(rw) == 3 and rb is not None:
-                return (float(rw[0]), float(rw[1]), float(rw[2])), float(rb)
-    except Exception as exc:
-        logger.warning(f"[visual] Failed loading LR head from {_LR_HEAD_PATH}: {exc}")
-    return _DEFAULT_LR_RAW_WEIGHTS, _DEFAULT_LR_RAW_INTERCEPT
 
 _FLAG_TEXTURE_THR       = 0.60
 _FLAG_COMPRESS_THR      = 0.55
@@ -124,7 +101,6 @@ class VisualAgent(BaseAgent):
         self._w_effnet : float = float(effnet_cfg.get("weight", _DEFAULT_WEIGHT_EFFNET))
         self._w_xcep   : float = float(xcep_cfg.get("weight", _DEFAULT_WEIGHT_XCEP))
         self._w_clip   : float = float(clip_cfg.get("weight", _DEFAULT_WEIGHT_CLIP))
-        self._lr_weights, self._lr_intercept = _load_visual_lr_head()
 
         self._device: str = self._resolve_device()
         self._batch_size: int = int(self._get_cfg("batch_size", 8))
@@ -310,28 +286,33 @@ class VisualAgent(BaseAgent):
         xcep_scores   = self._run_xceptionnet(detected_crops)
         clip_scores   = self._run_clip(detected_crops)
 
-        # 4. Learned logistic-regression head per detected face frame & video mean
-        w0, w1, w2 = self._lr_weights
-        b = self._lr_intercept
-
+        # 4. Weighted merge per detected face frame
         frame_scores: List[float] = []
         for i in range(len(detected_crops)):
             e = effnet_scores[i] if effnet_scores else 0.5
             x = xcep_scores[i]   if xcep_scores   else 0.5
             c = clip_scores[i]   if clip_scores    else 0.5
-            logit_i = float(np.clip(w0 * e + w1 * x + w2 * c + b, -30.0, 30.0))
-            prob_i = float(1.0 / (1.0 + np.exp(-logit_i)))
-            frame_scores.append(float(np.clip(prob_i, 0.0, 1.0)))
+
+            total_w = (
+                (self._w_effnet if effnet_scores else 0) +
+                (self._w_xcep   if xcep_scores   else 0) +
+                (self._w_clip   if clip_scores    else 0)
+            )
+            merged = (
+                (
+                    (self._w_effnet * e if effnet_scores else 0) +
+                    (self._w_xcep   * x if xcep_scores   else 0) +
+                    (self._w_clip   * c if clip_scores    else 0)
+                ) / total_w
+            ) if total_w > 0 else 0.5
+
+            frame_scores.append(float(np.clip(merged, 0.0, 1.0)))
+
+        final_score = float(np.mean(frame_scores)) if frame_scores else 0.5
 
         eff_mean  = float(np.mean(effnet_scores)) if effnet_scores else 0.5
         xcep_mean = float(np.mean(xcep_scores))   if xcep_scores   else 0.5
         clip_mean = float(np.mean(clip_scores))   if clip_scores   else 0.5
-
-        if detected_crops:
-            logit = float(np.clip(w0 * eff_mean + w1 * xcep_mean + w2 * clip_mean + b, -30.0, 30.0))
-            final_score = float(np.clip(1.0 / (1.0 + np.exp(-logit)), 0.0, 1.0))
-        else:
-            final_score = 0.5
 
         # 6. Confidence — face coverage x model agreement
         model_means = [
