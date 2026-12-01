@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 import sys
 import warnings
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -97,6 +98,28 @@ _W_CLIP = 0.35
 _W_FFT  = 0.25
 _W_CNN  = 0.40
 
+_LR_HEAD_PATH = _BACKEND_DIR / "configs" / "agent_lr_heads.json"
+_DEFAULT_LR_RAW_WEIGHTS: Tuple[float, float, float] = (
+    3.0486237517998245,
+    666.9206101342636,
+    1.9815564042316375,
+)
+_DEFAULT_LR_RAW_INTERCEPT: float = -2.8685341182989444
+
+
+def _load_universal_lr_head() -> Tuple[Tuple[float, float, float], float]:
+    try:
+        if _LR_HEAD_PATH.exists():
+            with open(_LR_HEAD_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f).get("universal", {})
+            rw = data.get("raw_weights")
+            rb = data.get("raw_intercept")
+            if rw and len(rw) == 3 and rb is not None:
+                return (float(rw[0]), float(rw[1]), float(rw[2])), float(rb)
+    except Exception as exc:
+        logger.warning(f"[universal] Failed loading LR head from {_LR_HEAD_PATH}: {exc}")
+    return _DEFAULT_LR_RAW_WEIGHTS, _DEFAULT_LR_RAW_INTERCEPT
+
 _CNN_MAX_FRAMES      = 64
 _CNN_CROPS_PER_FRAME = 3
 
@@ -166,6 +189,7 @@ class UniversalAgent(BaseAgent):
         self._w_clip = float(clip_cfg.get("weight", _W_CLIP))
         self._w_fft  = float(self._get_cfg("weight_fft", _W_FFT))
         self._w_cnn  = float(cnn_cfg.get("weight", _W_CNN))
+        self._lr_weights, self._lr_intercept = _load_universal_lr_head()
         self._cnn_weights_path = Path(cnn_cfg.get("local_path", str(_CNN_WEIGHTS_PATH)))
         self._cnn_weights_url  = cnn_cfg.get("url", _CNN_WEIGHTS_URL)
 
@@ -475,10 +499,13 @@ class UniversalAgent(BaseAgent):
             flags_set.add("cnn_detection_anomaly")
         logger.debug(f"[universal] cnn_score={s3:.4f}")
 
-        overall_score = float(np.clip(
-            self._w_clip * s1 + self._w_fft * s2 + self._w_cnn * s3,
-            0.0, 1.0,
+        w0, w1, w2 = self._lr_weights
+        logit = float(np.clip(
+            w0 * s1 + w1 * s2 + w2 * s3 + self._lr_intercept,
+            -30.0,
+            30.0,
         ))
+        overall_score = float(np.clip(1.0 / (1.0 + np.exp(-logit)), 0.0, 1.0))
 
         if overall_score >= _FAKE_THRESHOLD:
             flags_set.add("universal_anomaly_high")
