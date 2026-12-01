@@ -1,0 +1,187 @@
+{
+  "trained_on": "eval_data/split_assignment.csv (split=='tune', N=154)",
+  "visual": {
+    "feature_names": [
+      "effnet_mean",
+      "xcep_mean",
+      "clip_mean"
+    ],
+    "n_train": 68,
+    "n_real": 13,
+    "n_fake": 55,
+    "fixed_weights_baseline": [
+      0.5,
+      0.35,
+      0.15
+    ],
+    "cv_folds": [
+      {
+        "fold": 0,
+        "n_val": 17,
+        "n_real": 2,
+        "n_fake": 15,
+        "fixed_val_auc": 0.36666666666666664,
+        "lr_train_auc": 0.6772727272727272,
+        "lr_val_auc": 0.8333333333333334
+      },
+      {
+        "fold": 1,
+        "n_val": 14,
+        "n_real": 4,
+        "n_fake": 10,
+        "fixed_val_auc": 0.4,
+        "lr_train_auc": 0.6691358024691358,
+        "lr_val_auc": 0.625
+      },
+      {
+        "fold": 2,
+        "n_val": 18,
+        "n_real": 2,
+        "n_fake": 16,
+        "fixed_val_auc": 0.5,
+        "lr_train_auc": 0.703962703962704,
+        "lr_val_auc": 0.84375
+      },
+      {
+        "fold": 3,
+        "n_val": 12,
+        "n_real": 4,
+        "n_fake": 8,
+        "fixed_val_auc": 0.53125,
+        "lr_train_auc": 0.8439716312056738,
+        "lr_val_auc": 0.5
+      },
+      {
+        "fold": 4,
+        "n_val": 7,
+        "n_real": 1,
+        "n_fake": 6,
+        "fixed_val_auc": 0.16666666666666666,
+        "lr_train_auc": 0.7159863945578231,
+        "lr_val_auc": 0.8333333333333334
+      }
+    ],
+    "cv_summary": {
+      "mean_fixed_val_auc": 0.3929166666666667,
+      "mean_lr_train_auc": 0.7220658518936128,
+      "mean_lr_val_auc": 0.7270833333333334,
+      "std_lr_val_auc": 0.14012643100666866,
+      "oof_fixed_auc": 0.5076923076923077,
+      "oof_lr_auc": 0.6041958041958042
+    },
+    "scaler_mean": [
+      0.4779537975514502,
+      0.5066228522065871,
+      0.5053283937751071
+    ],
+    "scaler_scale": [
+      0.013931911530252163,
+      0.02124171125551594,
+      0.006806950008052455
+    ],
+    "coef_scaled": [
+      -0.2415791931929303,
+      -0.3435637029761464,
+      0.6939588950177441
+    ],
+    "intercept_scaled": 0.1333771399515923,
+    "raw_weights": [
+      -17.339989036562436,
+      -16.174012481547667,
+      101.94858111148278
+    ],
+    "raw_intercept": -34.90229765621307
+  },
+  "universal": {
+    "feature_names": [
+      "clip_score",
+      "fft_score",
+      "cnn_score"
+    ],
+    "n_train": 154,
+    "n_real": 32,
+    "n_fake": 122,
+    "fixed_weights_baseline": [
+      0.29411764705882354,
+      0.29411764705882354,
+      0.4117647058823529
+    ],
+    "cv_folds": [
+      {
+        "fold": 0,
+        "n_val": 44,
+        "n_real": 7,
+        "n_fake": 37,
+        "fixed_val_auc": 0.4980694980694981,
+        "lr_train_auc": 0.7190588235294118,
+        "lr_val_auc": 0.8378378378378378
+      },
+      {
+        "fold": 1,
+        "n_val": 29,
+        "n_real": 7,
+        "n_fake": 22,
+        "fixed_val_auc": 0.44155844155844154,
+        "lr_train_auc": 0.7808,
+        "lr_val_auc": 0.7337662337662337
+      },
+      {
+        "fold": 2,
+        "n_val": 27,
+        "n_real": 6,
+        "n_fake": 21,
+        "fixed_val_auc": 0.48412698412698413,
+        "lr_train_auc": 0.7616146230007617,
+        "lr_val_auc": 0.753968253968254
+      },
+      {
+        "fold": 3,
+        "n_val": 27,
+        "n_real": 6,
+        "n_fake": 21,
+        "fixed_val_auc": 0.5317460317460317,
+        "lr_train_auc": 0.7574257425742574,
+        "lr_val_auc": 0.8015873015873016
+      },
+      {
+        "fold": 4,
+        "n_val": 27,
+        "n_real": 6,
+        "n_fake": 21,
+        "fixed_val_auc": 0.5952380952380952,
+        "lr_train_auc": 0.8023610053313024,
+        "lr_val_auc": 0.6111111111111112
+      }
+    ],
+    "cv_summary": {
+      "mean_fixed_val_auc": 0.5101478101478102,
+      "mean_lr_train_auc": 0.7642520388871467,
+      "mean_lr_val_auc": 0.7476541476541476,
+      "std_lr_val_auc": 0.0773545421903873,
+      "oof_fixed_auc": 0.5215163934426229,
+      "oof_lr_auc": 0.7435963114754098
+    },
+    "scaler_mean": [
+      0.5054501610011276,
+      0.002743230246813873,
+      0.020607175358643696
+    ],
+    "scaler_scale": [
+      0.005974574015992375,
+      0.002623293051095455,
+      0.07197624255814218
+    ],
+    "coef_scaled": [
+      0.018214230408220802,
+      1.7495282013317086,
+      0.1426249219615216
+    ],
+    "intercept_scaled": 0.5427445696526204,
+    "raw_weights": [
+      3.048624112692564,
+      666.9206098042027,
+      1.9815555368329993
+    ],
+    "raw_intercept": -2.8685340304086067
+  }
+}

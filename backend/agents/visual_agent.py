@@ -160,10 +160,12 @@ class VisualAgent(BaseAgent):
         logger.info(f"[{self.name}] All models loaded.")
 
     def _load_efficientnet(self):
+        import torch
         import torch.nn as nn
         weights = EfficientNet_B4_Weights.IMAGENET1K_V1
         model = efficientnet_b4(weights=weights)
         in_features = model.classifier[1].in_features
+        torch.manual_seed(42)
         model.classifier = nn.Sequential(
             nn.Dropout(p=0.4, inplace=True),
             nn.Linear(in_features, 1),
@@ -178,9 +180,11 @@ class VisualAgent(BaseAgent):
         if not _TIMM_OK:
             logger.warning(f"[{self.name}] timm missing — XceptionNet disabled.")
             return None
+        import torch
         import torch.nn as nn
         model = timm.create_model("xception", pretrained=True)
         in_features = model.fc.in_features
+        torch.manual_seed(43)
         model.fc = nn.Sequential(
             nn.Linear(in_features, 1),
             nn.Sigmoid(),
