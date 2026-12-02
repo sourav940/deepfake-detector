@@ -1,0 +1,13 @@
+# Isolated dependencies for erprogs/GenConViT (from upstream requirements.txt + runtime imports)
+opencv-python
+face-recognition==1.3.0
+albumentations==1.3.0
+decord==0.6.0
+timm==0.6.5
+torch
+torchvision
+numpy
+tqdm
+pyyaml
+pillow
+pandas

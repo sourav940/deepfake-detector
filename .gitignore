@@ -5,6 +5,7 @@ backend/__pycache__/
 backend/**/__pycache__/
 backend/**/*.pyc
 backend/weights/
+backend/experiments/genconvit_test/weight/
 backend/eval_data/_downloads/
 *.mp4
 *.zip
