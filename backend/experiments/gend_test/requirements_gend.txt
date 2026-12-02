@@ -6,3 +6,5 @@ pillow
 opencv-python-headless
 numpy
 pandas
+# added for face-cropping step
+onnxruntime-gpu==1.21.0
