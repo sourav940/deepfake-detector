@@ -1,9 +1,10 @@
 """Isolated evaluation script for pretrained Deressa/GenConViT (ED + VAE).
 
 Reproduces GenConViT's exact model architecture (`model/genconvit*.py`),
-`decord` frame extraction, `dlib`/`face_recognition` face cropping, and
-`pred_vid` / `max_prediction_value` / `real_or_fake` scoring from
-https://github.com/erprogs/GenConViT.
+`decord` frame extraction, face-cropped 224x224 preprocessing (using
+`mediapipe.solutions.face_detection` as a Windows-friendly drop-in replacement
+for `dlib`/`face_recognition`), and `pred_vid` / `max_prediction_value` /
+`real_or_fake` scoring from https://github.com/erprogs/GenConViT.
 
 Uses the exact same 3-group manifest sampling (`real`, `sdfvd-fake`,
 `synthforensics-fake`, default `seed=42`, `n_per_group=8`) as
@@ -17,8 +18,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import cv2
-import dlib
-import face_recognition
+import mediapipe as mp
 import numpy as np
 import pandas as pd
 import timm
@@ -359,29 +359,38 @@ def extract_frames(video_file: str, num_frames: int = 15) -> np.ndarray:
 
 
 def face_rec(frames: np.ndarray):
+    """Detect and crop faces to 224x224 RGB using MediaPipe FaceDetection."""
     if len(frames) == 0:
         return [], 0
     temp_face = np.zeros((len(frames), 224, 224, 3), dtype=np.uint8)
     count = 0
-    mod = "cnn" if dlib.DLIB_USE_CUDA else "hog"
 
-    for frame in tqdm(frames, total=len(frames), leave=False):
-        frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-        face_locations = face_recognition.face_locations(
-            frame_bgr, number_of_times_to_upsample=0, model=mod
-        )
-        for face_location in face_locations:
-            if count < len(frames):
-                top, right, bottom, left = face_location
-                face_image = frame_bgr[top:bottom, left:right]
+    with mp.solutions.face_detection.FaceDetection(
+        model_selection=1, min_detection_confidence=0.5
+    ) as detector:
+        for frame in tqdm(frames, total=len(frames), leave=False):
+            h, w = frame.shape[:2]
+            results = detector.process(frame)
+            if not results.detections:
+                continue
+
+            for detection in results.detections:
+                if count >= len(frames):
+                    break
+                rel_box = detection.location_data.relative_bounding_box
+                left = max(0, int(round(rel_box.xmin * w)))
+                top = max(0, int(round(rel_box.ymin * h)))
+                right = min(w, int(round((rel_box.xmin + rel_box.width) * w)))
+                bottom = min(h, int(round((rel_box.ymin + rel_box.height) * h)))
+                if right <= left or bottom <= top:
+                    continue
+
+                face_image = frame[top:bottom, left:right]
                 if face_image.size == 0:
                     continue
                 face_image = cv2.resize(face_image, (224, 224), interpolation=cv2.INTER_AREA)
-                face_image = cv2.cvtColor(face_image, cv2.COLOR_BGR2RGB)
                 temp_face[count] = face_image
                 count += 1
-            else:
-                break
 
     return ([], 0) if count == 0 else (temp_face[:count], count)
 

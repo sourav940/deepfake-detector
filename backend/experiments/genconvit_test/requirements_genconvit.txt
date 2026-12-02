@@ -1,6 +1,6 @@
-# Isolated dependencies for erprogs/GenConViT (from upstream requirements.txt + runtime imports)
+# Isolated dependencies for erprogs/GenConViT (MediaPipe replaces dlib/face-recognition on Windows)
 opencv-python
-face-recognition==1.3.0
+mediapipe==0.10.18
 albumentations==1.3.0
 decord==0.6.0
 timm==0.6.5
