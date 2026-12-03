@@ -218,8 +218,8 @@ def main() -> None:
     print(f"Loaded tune-set fused scores: N={len(df)} (real={int((df['label']=='real').sum())}, fake={int((df['label']=='fake').sum())})")
     print("Test-set (102 held-out videos) completely untouched.")
 
-    r_grid = np.round(np.arange(0.16, 0.36, 0.005), 4)
-    f_grid = np.round(np.arange(0.22, 0.45, 0.005), 4)
+    r_grid = np.round(np.arange(0.10, 0.45 + 1e-9, 0.005), 4)
+    f_grid = np.round(np.arange(0.15, 0.60 + 1e-9, 0.005), 4)
     min_gap, max_gap = 0.04, 0.10
 
     fold_results: List[Dict[str, float]] = []

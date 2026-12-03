@@ -177,9 +177,9 @@ agents:
 # -------------------------------------------------------------
 fusion:
   # Thresholds for final verdict (5-fold tune-CV grid Youden recalibration)
-  fake_threshold: 0.3180      # Score >= 0.3180 → FAKE
-  real_threshold: 0.2590      # Score < 0.2590 → REAL
-                              # [0.2590, 0.3180) → SUSPICIOUS
+  fake_threshold: 0.2770      # Score >= 0.2770 → FAKE
+  real_threshold: 0.2270      # Score < 0.2270 → REAL
+                              # [0.2270, 0.2770) → SUSPICIOUS
 
   # Agent disagreement handling
   high_disagreement_std: 0.30  # Std dev above this = LOW confidence
