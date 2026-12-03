@@ -5,8 +5,6 @@ visual artifacts, temporal consistency, frequency-domain anomalies,
 audio-visual sync, and a trained cross-model "universal" signal — into a
 single verdict via a LangGraph fusion graph.
 
-**Developer:** Sourav (B.Tech EEIOT, J.C. Bose University YMCA, Faridabad)
-
 ## Current result
 
 The Universal agent's 5-feature fused score reaches **0.8354 ROC-AUC** on a
