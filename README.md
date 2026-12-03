@@ -1,104 +1,114 @@
 # deepfake-detector
 
-> An open-source, multi-signal deepfake detection system that analyzes video from five independent angles — visual, temporal, frequency, audio-visual sync, and a universal cross-domain signal — and fuses them into a single, explainable verdict.
+A deepfake detection pipeline that fuses five independent signal agents —
+visual artifacts, temporal consistency, frequency-domain anomalies,
+audio-visual sync, and a trained cross-model "universal" signal — into a
+single verdict via a LangGraph fusion graph.
 
----
+**Developer:** Sourav (B.Tech EEIOT, J.C. Bose University YMCA, Faridabad)
 
-## Overview
+## Current result
 
-**DeepGuard** is a research-grade deepfake detection pipeline built around a simple idea: no single detector generalizes well across every kind of manipulated video, so don't rely on one. Instead of a single black-box classifier, the system runs five independent detection agents on each video and fuses their scores through a weighted decision graph, producing a REAL / SUSPICIOUS / FAKE verdict along with a downloadable PDF report explaining which signals contributed and why.
+The Universal agent's 5-feature fused score reaches **0.8354 ROC-AUC** on a
+genuinely held-out 102-video test set never touched during fitting — up from
+0.6549 in the prior round. This is the strongest, best-validated signal in
+the pipeline.
 
-The project is built and evaluated with a deliberately strict methodology: every accuracy number reported is measured on a held-out test set that is never touched during tuning, to avoid the common trap of over-claiming performance that was accidentally measured on the same data used to tune it.
+| Method | Overall AUC | SDFVD-clean AUC | Synth-vs-real AUC |
+|---|---|---|---|
+| GenD alone | 0.7208 | 0.8957 | 0.6595 |
+| GenConViT alone | 0.7390 | 0.6961 | 0.7540 |
+| Fused-Avg (untrained) | 0.7837 | 0.8934 | 0.7452 |
+| Fused-Max (untrained) | 0.7660 | 0.8753 | 0.7278 |
+| **Fused-LR (trained, production)** | **0.8354** | 0.8730 | **0.8222** |
 
-> This is an evolving research project, not a finished, production-ready fraud-detection tool. Current validated performance (held-out, leak-free) is modest — see **Current Status** below — and is reported honestly rather than inflated.
+All numbers are from the permanent leak-free tune(154)/test(102) split
+(`eval_data/split_assignment.csv`); the test set was scored exactly once.
 
-## Features
+## Architecture
 
-### Multi-Agent Fusion Pipeline
-Five independent agents analyze each video in parallel:
-- **Visual** — EfficientNet-B4 + XceptionNet + CLIP, focused on face-level artifacts.
-- **Temporal** — optical flow, landmark jitter, and frame differencing, with a face-independent full-frame fallback for non-face video.
-- **Frequency** — FFT spike detection, DCT grid analysis, and cross-channel correlation.
-- **Audio-Visual Sync** — phoneme-viseme alignment (Wav2Vec2), mouth-aspect-ratio geometry, and RMS cross-correlation.
-- **Universal** — CLIP scene-similarity, global FFT, and a CNN-based forgery detector, calibrated with a trained logistic-regression head.
+Five agents fused via LangGraph (`VideoLoader` → `Preprocessor` →
+fusion graph → verdict):
 
-A LangGraph-based fusion layer combines agent outputs using context-aware weight profiles (e.g. videos with no detectable face route through a different weighting than face-centric video) and produces a three-tier verdict rather than a single hard cutoff.
+1. **Visual** — EfficientNet-B4 (50%) + XceptionNet (35%) + CLIP (15%),
+   fixed-weight combination.
+2. **Temporal** — optical flow + landmark jitter + frame differencing, with
+   a face-independent fallback.
+3. **Frequency** — FFT spikes + DCT 8×8 grid + cross-channel RGB
+   correlation.
+4. **Audio-Visual Sync** — Wav2Vec2 phoneme-viseme alignment + MAR geometry
+   + RMS cross-correlation.
+5. **Universal** — a trained 5-feature logistic-regression head: CLIP +
+   FFT + CNNDetection-ResNet50 (in-house) **+ GenD + GenConViT** (pretrained,
+   external). This is the pipeline's best-validated signal.
 
-### Async Analysis Pipeline
-Submit a video and get a job ID back immediately; analysis runs asynchronously via a Celery + Redis queue so the API stays responsive on longer videos.
+GenD and GenConViT run as **subprocess calls into two isolated virtual
+environments** rather than being imported directly, because their required
+torch versions (2.8.0 and 2.15.0 respectively) conflict with the main
+pipeline's `venv312` (torch 2.4.1 CPU+DirectML) and with each other.
 
-### Downloadable PDF Reports
-Every completed analysis produces a report with a verdict-colored summary, a radar chart of per-agent contributions, a timeline view, and a technical appendix — generated with ReportLab and Matplotlib.
+Exposed via FastAPI + Celery/Redis async job queue, consumed by a Next.js
+frontend, with downloadable PDF reports (ReportLab/Matplotlib).
 
-### Rigorous, Leak-Free Evaluation
-Accuracy and ROC-AUC figures are measured on a permanent, stratified, grouped train/test split with zero data leakage between tuning and held-out evaluation — documented in full in the project's evaluation history, including honest write-ups of what didn't work (e.g. overfit calibration attempts, dataset-source confounds) alongside what did.
+## Environment setup
 
----
+Main pipeline (`venv312`) — version-locked for DirectML compatibility, do
+not upgrade without retesting:
+```
+torch==2.4.1+cpu
+torchvision==0.19.1
+torchaudio==2.4.1
+torch-directml==0.2.5.dev240914
+numpy==1.26.4
+mediapipe==0.10.18
+```
 
-## Current Status
+Two additional isolated venvs power the Universal agent's external models
+and must **not** be merged into `venv312`:
 
-| Metric | Value |
-|---|---|
-| Overall fused ROC-AUC (held-out) | 0.6549 |
-| Face-swap detection, same-source AUC (held-out) | 0.6281 |
-| Non-face video detection | Experimental — signal is currently confounded with dataset source and not yet validated as genuine forgery detection |
+- `experiments/gend_test/.venv_gend` — torch 2.8.0, transformers 4.56.2.
+  Runs GenD (`yermandy/GenD_CLIP_L_14` on Hugging Face) with RetinaFace
+  face-cropping.
+- `experiments/genconvit_test/.venv_genconvit` — torch 2.15.0, mediapipe
+  0.10.18, albumentations, decord, timm. Runs GenConViT
+  (`Deressa/GenConViT` checkpoints), using MediaPipe for face detection
+  (swapped in for the original `dlib`/`face_recognition`, which requires
+  Visual Studio C++ Build Tools to install on Windows).
 
-This is a real, modest, honestly-measured detector — not a solved problem. It's a strong foundation with a documented, reproducible evaluation methodology, not a claim of production-level accuracy.
+## Running evaluation
 
----
+```powershell
+cd backend
+venv312\Scripts\Activate.ps1
+python evaluation\run_eval.py
+```
 
-## Getting Started
+The pipeline runs one video at a time, synchronously. Expect roughly
+88 seconds per video with the Universal agent's GenD/GenConViT subprocess
+calls included (dominated by model-reload overhead on each call — there is
+no persistent model server yet).
 
-Follow these instructions to get a copy of the project up and running on your local machine for development and testing purposes.
+## Known limitations
 
-### Prerequisites
+- **`helios`** (a SynthForensics T2V generator) is essentially undetectable
+  by GenD, GenConViT, and their fusion alike (best accuracy ~25%, best AUC
+  0.5357). Documented, not solved.
+- **Decision thresholds** (currently 0.2364/0.2964) were tuned against the
+  old 3-feature Universal score and need recalibrating against the new
+  5-feature score distribution.
+- **No persistent model server** for GenD/GenConViT — each subprocess call
+  reloads model weights from scratch. Acceptable for this project's scale
+  (no batching is lost since the pipeline already runs one video at a
+  time); worth revisiting only if live-demo latency becomes a real
+  constraint.
+- **Visual agent** still uses fixed-weight combination rather than a
+  trained head — architecturally the weakest of the five agents, though
+  less load-bearing now that Universal carries more signal.
 
-Make sure you have Node.js, npm, and Python 3.12 installed on your system.
+## Methodology note
 
-### Local Installation & Setup
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/your-username/deepfake-detector.git
-   cd deepfake-detector
-   ```
-
-2. **Backend Setup & Development**
-   Set up the Python environment, configure environment variables, and start the FastAPI server:
-   ```bash
-   # Navigate to backend
-   cd backend
-
-   # Create virtual environment
-   python -m venv venv312
-   # On Windows:
-   venv312\Scripts\Activate.ps1
-   # On Mac/Linux:
-   source venv312/bin/activate
-
-   # Install dependencies
-   pip install -r requirements.txt
-
-   # Start Redis (required for the Celery job queue)
-   # e.g. via Docker: docker run -p 6379:6379 redis
-
-   # Start the FastAPI server using Uvicorn
-   python -m uvicorn api.main:app --reload
-   ```
-
-3. **Frontend Setup & Development**
-   Install the required Node packages and start the Next.js development server:
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-
-4. **Verify the Installation**
-   Open your browser and navigate to the local address provided in your terminal (usually `http://localhost:3000` for the frontend). Ensure the backend is running on `http://localhost:8000`.
-
----
-
-## Evaluation
-
-The full, chronological evaluation history — including the leak-free tune/test split methodology, every bug found and fixed, and an honest accounting of what's validated versus still experimental — is maintained separately and expanded as the project develops.
+Only results from the permanent leak-free tune(154)/test(102) split count
+as real generalization estimates. The 5-feature logistic-regression
+combiner was fit on the 154-video tune set only (5-fold CV AUC 0.8799) and
+evaluated exactly once on the untouched 102-video test set — the 0.8354
+figure above is that one evaluation, not a re-optimized number.
