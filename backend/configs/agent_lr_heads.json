@@ -96,7 +96,9 @@
     "feature_names": [
       "clip_score",
       "fft_score",
-      "cnn_score"
+      "cnn_score",
+      "gend_score",
+      "genconvit_score"
     ],
     "n_train": 154,
     "n_real": 32,
@@ -178,10 +180,12 @@
     ],
     "intercept_scaled": 0.5427445696526204,
     "raw_weights": [
-      3.048624112692564,
-      666.9206098042027,
-      1.9815555368329993
+      -2.358659,
+      670.151591,
+      2.983557,
+      2.725864,
+      2.933768
     ],
-    "raw_intercept": -2.8685340304086067
+    "raw_intercept": -2.653621
   }
 }

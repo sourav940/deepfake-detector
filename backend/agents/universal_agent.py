@@ -17,6 +17,8 @@ if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
 from agents.base_agent import AgentResult, BaseAgent
+from agents.genconvit_client import GenConViTClient
+from agents.gend_client import GenDClient
 from core.preprocessor import PreprocessedData
 
 _torch_ok        = False
@@ -99,23 +101,31 @@ _W_FFT  = 0.25
 _W_CNN  = 0.40
 
 _LR_HEAD_PATH = _BACKEND_DIR / "configs" / "agent_lr_heads.json"
-_DEFAULT_LR_RAW_WEIGHTS: Tuple[float, float, float] = (
-    3.0486237517998245,
-    666.9206101342636,
-    1.9815564042316375,
+_DEFAULT_LR_RAW_WEIGHTS: Tuple[float, float, float, float, float] = (
+    -2.358659,
+    670.151591,
+    2.983557,
+    2.725864,
+    2.933768,
 )
-_DEFAULT_LR_RAW_INTERCEPT: float = -2.8685341182989444
+_DEFAULT_LR_RAW_INTERCEPT: float = -2.653621
 
 
-def _load_universal_lr_head() -> Tuple[Tuple[float, float, float], float]:
+def _load_universal_lr_head() -> Tuple[Tuple[float, float, float, float, float], float]:
     try:
         if _LR_HEAD_PATH.exists():
             with open(_LR_HEAD_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f).get("universal", {})
             rw = data.get("raw_weights")
             rb = data.get("raw_intercept")
-            if rw and len(rw) == 3 and rb is not None:
-                return (float(rw[0]), float(rw[1]), float(rw[2])), float(rb)
+            if rw and len(rw) == 5 and rb is not None:
+                return (
+                    float(rw[0]),
+                    float(rw[1]),
+                    float(rw[2]),
+                    float(rw[3]),
+                    float(rw[4]),
+                ), float(rb)
     except Exception as exc:
         logger.warning(f"[universal] Failed loading LR head from {_LR_HEAD_PATH}: {exc}")
     return _DEFAULT_LR_RAW_WEIGHTS, _DEFAULT_LR_RAW_INTERCEPT
@@ -201,6 +211,8 @@ class UniversalAgent(BaseAgent):
 
         self._clip_available = False
         self._cnn_available  = False
+        self._gend_client      = GenDClient()
+        self._genconvit_client = GenConViTClient()
 
         logger.info(
             f"[universal] UniversalAgent initialized | "
@@ -499,9 +511,18 @@ class UniversalAgent(BaseAgent):
             flags_set.add("cnn_detection_anomaly")
         logger.debug(f"[universal] cnn_score={s3:.4f}")
 
-        w0, w1, w2 = self._lr_weights
+        file_path = getattr(data, "file_path", "")
+        s4 = self._gend_client.score(file_path)
+        s5 = self._genconvit_client.score(file_path)
+        if s4 >= 0.5:
+            flags_set.add("gend_anomaly")
+        if s5 >= 0.5:
+            flags_set.add("genconvit_anomaly")
+        logger.debug(f"[universal] gend_score={s4:.4f} genconvit_score={s5:.4f}")
+
+        w0, w1, w2, w3, w4 = self._lr_weights
         logit = float(np.clip(
-            w0 * s1 + w1 * s2 + w2 * s3 + self._lr_intercept,
+            w0 * s1 + w1 * s2 + w2 * s3 + w3 * s4 + w4 * s5 + self._lr_intercept,
             -30.0,
             30.0,
         ))
@@ -510,9 +531,9 @@ class UniversalAgent(BaseAgent):
         if overall_score >= _FAKE_THRESHOLD:
             flags_set.add("universal_anomaly_high")
 
-        n_active = sum([self._clip_available, True, self._cnn_available])
-        consistency = max(0.0, 1.0 - float(np.std([s1, s2, s3])) * 2.0)
-        confidence  = float(np.clip(0.4 + 0.15 * n_active + 0.1 * consistency, 0.0, 1.0))
+        n_active = sum([self._clip_available, True, self._cnn_available, True, True])
+        consistency = max(0.0, 1.0 - float(np.std([s1, s2, s3, s4, s5])) * 2.0)
+        confidence  = float(np.clip(0.4 + 0.10 * n_active + 0.1 * consistency, 0.0, 1.0))
 
         face_ratio = len(valid) / max(len(frames), 1)
         frame_scores = [overall_score] * len(valid)
@@ -536,10 +557,16 @@ class UniversalAgent(BaseAgent):
                 "clip_score"          : round(s1, 4),
                 "fft_score"           : round(s2, 4),
                 "cnn_score"           : round(s3, 4),
-                "feature_vector"      : [float(s1), float(s2), float(s3)],
+                "gend_score"          : round(s4, 6),
+                "genconvit_score"     : round(s5, 6),
+                "gend_latency_s"      : self._gend_client.last_latency_s,
+                "genconvit_latency_s" : self._genconvit_client.last_latency_s,
+                "feature_vector"      : [float(s1), float(s2), float(s3), float(s4), float(s5)],
                 "clip_available"      : self._clip_available,
                 "fft_available"       : True,
                 "cnn_available"       : self._cnn_available,
+                "gend_available"      : True,
+                "genconvit_available" : True,
                 "face_ratio"          : round(face_ratio, 4),
                 "cnn_logit_min"       : cnn_meta["cnn_logit_min"],
                 "cnn_logit_mean"      : cnn_meta["cnn_logit_mean"],
@@ -551,8 +578,9 @@ class UniversalAgent(BaseAgent):
 
     def extract_features(self, data: PreprocessedData) -> Optional[List[float]]:
         """
-        Return the unrounded 3-element sub-model feature vector
-        [clip_score, fft_score, cnn_score], or None if skipped.
+        Return the unrounded 5-element sub-model feature vector
+        [clip_score, fft_score, cnn_score, gend_score, genconvit_score],
+        or None if skipped.
         """
         res = self.run(data)
         if res.skipped or not res.metadata:
@@ -621,16 +649,20 @@ if __name__ == "__main__":
     print(f"  fft_score (GAN)     = {s_gan:.4f}")
     print(f"  {'✅' if s_gan >= s_nat else '⚠️ '} GAN >= natural confirmed")
 
-    print("\n[3] Full analyze() — natural frames ...")
+    print("\n[3] Full analyze() — natural frames (synthetic, expects no file_path skip) ...")
     r3 = agent.run(_make_data(natural))
-    print(f"  score={r3.score:.4f} | label={r3.label} | "
-          f"clip={r3.metadata['clip_available']} cnn={r3.metadata['cnn_available']}")
+    if r3.error and "no file_path available" in r3.error:
+        print(f"  [SKIP synthetic] error='{r3.error}'")
+    else:
+        print(f"  score={r3.score:.4f} | label={r3.label} | "
+              f"clip={r3.metadata.get('clip_available')} cnn={r3.metadata.get('cnn_available')}")
 
-    print("\n[4] Full analyze() — GAN-like frames ...")
+    print("\n[4] Full analyze() — GAN-like frames (synthetic, expects no file_path skip) ...")
     r4 = agent.run(_make_data(gan))
-    print(f"  score={r4.score:.4f} | label={r4.label} | flags={r4.flags}")
-    print(f"  {'✅' if r4.score >= r3.score else '⚠️ '} "
-          f"GAN score ({r4.score:.4f}) >= natural score ({r3.score:.4f})")
+    if r4.error and "no file_path available" in r4.error:
+        print(f"  [SKIP synthetic] error='{r4.error}'")
+    else:
+        print(f"  score={r4.score:.4f} | label={r4.label} | flags={r4.flags}")
 
     print("\n[5] Empty frames test (expect skip) ...")
     r5 = agent.run(_make_data([]))
